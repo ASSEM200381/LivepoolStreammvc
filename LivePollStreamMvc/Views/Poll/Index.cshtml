@@ -1,0 +1,358 @@
+﻿<!-- Views/Poll/Index.cshtml -->
+@{
+    ViewData["Title"] = "Live Poll - Election Results";
+}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@ViewData["Title"]</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f0f2f5;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: #1a1a2e;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+
+        .btn-vote-a {
+            background: #4CAF50;
+            color: white;
+        }
+
+            .btn-vote-a:hover {
+                background: #45a049;
+            }
+
+        .btn-vote-b {
+            background: #2196F3;
+            color: white;
+        }
+
+            .btn-vote-b:hover {
+                background: #1976D2;
+            }
+
+        .btn-vote-c {
+            background: #FF9800;
+            color: white;
+        }
+
+            .btn-vote-c:hover {
+                background: #F57C00;
+            }
+
+        .btn-reset {
+            background: #f44336;
+            color: white;
+        }
+
+            .btn-reset:hover {
+                background: #d32f2f;
+            }
+
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+        }
+
+        .result-item {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+            .result-item h3 {
+                color: #333;
+                margin-bottom: 5px;
+            }
+
+            .result-item .votes {
+                font-size: 28px;
+                font-weight: bold;
+                color: #1a1a2e;
+            }
+
+            .result-item .bar {
+                height: 8px;
+                background: #e0e0e0;
+                border-radius: 4px;
+                margin-top: 8px;
+                overflow: hidden;
+            }
+
+            .result-item .bar-fill {
+                height: 100%;
+                background: #4CAF50;
+                border-radius: 4px;
+                transition: width 0.5s ease;
+            }
+
+        .winner {
+            font-size: 20px;
+            color: #2e7d32;
+            margin-top: 10px;
+        }
+
+        .logs-container {
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            padding: 10px;
+            background: #fafafa;
+        }
+
+        .log-entry {
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+            font-size: 14px;
+            color: #555;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .status-connected {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .status-disconnected {
+            background: #f44336;
+            color: white;
+        }
+
+        #status-text {
+            margin-left: 10px;
+        }
+
+        .flex-between {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .total-votes {
+            font-size: 18px;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <div class="flex-between">
+                <h1>🗳️ Live Election Results</h1>
+                <div>
+                    <span class="status status-connected" id="status-badge">●</span>
+                    <span id="status-text">Connected</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Cast Your Vote</h3>
+            <div class="btn-group">
+                <button class="btn btn-vote-a" onclick="vote('Candidate A')">Vote A</button>
+                <button class="btn btn-vote-b" onclick="vote('Candidate B')">Vote B</button>
+                <button class="btn btn-vote-c" onclick="vote('Candidate C')">Vote C</button>
+                <button class="btn btn-reset" onclick="resetPoll()">Reset Poll</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="flex-between">
+                <h3>Current Results</h3>
+                <span class="total-votes">Total: <span id="total-votes">0</span></span>
+            </div>
+            <div id="results" class="results-grid"></div>
+            <div id="winner-display" class="winner"></div>
+        </div>
+
+        <div class="card">
+            <h3>Live Vote Log</h3>
+            <div id="logs" class="logs-container">
+                <div class="log-entry">Waiting for votes...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let eventSource = null;
+        let reconnectAttempts = 0;
+        const maxReconnectAttempts = 10;
+
+        function connectStream() {
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            eventSource = new EventSource('/Poll/GetStream');
+
+            eventSource.onopen = function() {
+                document.getElementById('status-badge').className = 'status status-connected';
+                document.getElementById('status-text').textContent = 'Connected';
+                reconnectAttempts = 0;
+            };
+
+            eventSource.onmessage = function(e) {
+                try {
+                    const data = JSON.parse(e.data);
+                    updateUI(data);
+                } catch (err) {
+                    console.error('Parse error:', err);
+                }
+            };
+
+            eventSource.onerror = function() {
+                document.getElementById('status-badge').className = 'status status-disconnected';
+                document.getElementById('status-text').textContent = 'Disconnected - Reconnecting...';
+                eventSource.close();
+
+                if (reconnectAttempts < maxReconnectAttempts) {
+                    reconnectAttempts++;
+                    const delay = Math.min(3000 * reconnectAttempts, 30000);
+                    setTimeout(connectStream, delay);
+                } else {
+                    document.getElementById('status-text').textContent = 'Failed to connect. Reload page.';
+                }
+            };
+        }
+
+        function updateUI(data) {
+            const resultsDiv = document.getElementById('results');
+            const winnerDiv = document.getElementById('winner-display');
+            const totalSpan = document.getElementById('total-votes');
+
+            if (data.totals) {
+                const maxVotes = Math.max(...Object.values(data.totals), 1);
+                resultsDiv.innerHTML = Object.entries(data.totals)
+                    .map(([candidate, votes]) => {
+                        const percentage = maxVotes > 0 ? (votes / maxVotes) * 100 : 0;
+                        return `
+                            <div class="result-item">
+                                <h3>${candidate}</h3>
+                                <div class="votes">${votes}</div>
+                                <div class="bar">
+                                    <div class="bar-fill" style="width: ${percentage}%"></div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+            }
+
+            if (data.totalVotes !== undefined) {
+                totalSpan.textContent = data.totalVotes;
+            }
+
+            if (data.winner) {
+                const total = data.totalVotes || 0;
+                if (total > 0) {
+                    winnerDiv.textContent = `🏆 Current Leader: ${data.winner}`;
+                } else {
+                    winnerDiv.textContent = 'No votes yet';
+                }
+            }
+
+            if (data.newVotes && data.newVotes.length > 0) {
+                const logsDiv = document.getElementById('logs');
+                data.newVotes.forEach(log => {
+                    const p = document.createElement('div');
+                    p.className = 'log-entry';
+                    p.textContent = log;
+                    logsDiv.prepend(p);
+                });
+
+                while (logsDiv.children.length > 50) {
+                    logsDiv.removeChild(logsDiv.lastChild);
+                }
+            }
+        }
+
+        async function vote(candidate) {
+            try {
+                const response = await fetch('/Poll/Cast', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: `candidate=${encodeURIComponent(candidate)}`
+                });
+                if (!response.ok) {
+                    alert('Vote failed. Please try again.');
+                }
+            } catch (err) {
+                console.error('Vote error:', err);
+                alert('Network error. Please try again.');
+            }
+        }
+
+        async function resetPoll() {
+            if (!confirm('Reset all votes?')) return;
+            try {
+                await fetch('/Poll/Reset', { method: 'POST' });
+                document.getElementById('logs').innerHTML = '<div class="log-entry">Poll reset</div>';
+                document.getElementById('winner-display').textContent = '';
+                document.getElementById('total-votes').textContent = '0';
+            } catch (err) {
+                console.error('Reset error:', err);
+            }
+        }
+
+        connectStream();
+
+        window.addEventListener('beforeunload', function() {
+            if (eventSource) {
+                eventSource.close();
+            }
+        });
+    </script>
+</body>
+</html>
